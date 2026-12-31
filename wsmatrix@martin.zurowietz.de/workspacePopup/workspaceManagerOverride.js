@@ -6,7 +6,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import WorkspaceSwitcherPopup from "./workspaceSwitcherPopup.js";
 import {SCROLL_TIMEOUT_TIME} from 'resource:///org/gnome/shell/ui/windowManager.js';
-import {WorkspaceAnimationController} from "./workspaceAnimation.js";
+import {prepareWorkspaceSwitch} from "./workspaceAnimation.js";
 import {PACKAGE_VERSION} from 'resource:///org/gnome/shell/misc/config.js';
 
 const WraparoundMode = {
@@ -29,9 +29,9 @@ export default class WorkspaceManagerOverride {
         this._overviewKeybindingActions = {};
         this.monitors = [];
 
-        this._workspaceAnimation = new WorkspaceAnimationController();
+        this._originalPrepareWorkspaceSwitch = null;
+        this._hasOwnPrepareWorkspaceSwitch = false;
         this.overrideProperties = [
-            '_workspaceAnimation',
             'handleWorkspaceScroll',
         ];
     }
@@ -59,29 +59,56 @@ export default class WorkspaceManagerOverride {
         this._notify();
         this._removeKeybindings();
         this._disconnectLayoutManager();
+        this.wm._wsPopupList = [];
+        this._mutterSettings = null;
     }
 
     _overrideOriginalProperties() {
         this.wm._overrideProperties = {};
+        this._hasOwnOverrideProperties = {};
         this.overrideProperties.forEach(function (prop) {
-            if (this.wm[prop].bind) {
-                this.wm._overrideProperties[prop] = this.wm[prop].bind(this.wm);
-                this.wm[prop] = this[prop].bind(this.wm);
-            } else {
-                this.wm._overrideProperties[prop] = this.wm[prop];
-                this.wm[prop] = this[prop];
-            }
+            this._hasOwnOverrideProperties[prop] =
+                Object.prototype.hasOwnProperty.call(this.wm, prop);
+            this.wm._overrideProperties[prop] = this.wm[prop];
+            this.wm[prop] = this[prop].bind(this.wm);
         }, this);
+
+        const wa = this.wm._workspaceAnimation;
+        if (wa) {
+            this._hasOwnPrepareWorkspaceSwitch =
+                Object.prototype.hasOwnProperty.call(wa, '_prepareWorkspaceSwitch');
+            this._originalPrepareWorkspaceSwitch = wa._prepareWorkspaceSwitch;
+            wa._prepareWorkspaceSwitch = prepareWorkspaceSwitch;
+        }
     }
 
     _restoreOriginalProperties() {
         if (this.wm._wsmatrixTimeoutId) {
             GLib.source_remove(this.wm._wsmatrixTimeoutId);
+            this.wm._wsmatrixTimeoutId = 0;
+            this.wm._canScroll = true;
         }
 
-        this.overrideProperties.forEach(function (prop) {
-            this.wm[prop] = this.wm._overrideProperties[prop];
-        }, this);
+        const wa = this.wm._workspaceAnimation;
+        if (wa && this._originalPrepareWorkspaceSwitch) {
+            if (this._hasOwnPrepareWorkspaceSwitch)
+                wa._prepareWorkspaceSwitch = this._originalPrepareWorkspaceSwitch;
+            else
+                delete wa._prepareWorkspaceSwitch;
+            this._originalPrepareWorkspaceSwitch = null;
+            this._hasOwnPrepareWorkspaceSwitch = false;
+        }
+
+        if (this.wm._overrideProperties) {
+            this.overrideProperties.forEach(function (prop) {
+                if (this._hasOwnOverrideProperties?.[prop])
+                    this.wm[prop] = this.wm._overrideProperties[prop];
+                else
+                    delete this.wm[prop];
+            }, this);
+            delete this.wm._overrideProperties;
+        }
+        this._hasOwnOverrideProperties = null;
     }
 
     _connectSettings() {
@@ -358,6 +385,7 @@ export default class WorkspaceManagerOverride {
             GLib.timeout_add(GLib.PRIORITY_DEFAULT,
                 SCROLL_TIMEOUT_TIME, () => {
                     this._canScroll = true;
+                    this._wsmatrixTimeoutId = 0;
                     return GLib.SOURCE_REMOVE;
                 });
 
