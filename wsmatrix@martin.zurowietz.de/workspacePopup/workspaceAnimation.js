@@ -7,7 +7,6 @@ import {MonitorConstraint} from 'resource:///org/gnome/shell/ui/layout.js';
 import {
     WORKSPACE_SPACING,
     WorkspaceGroup,
-    WorkspaceAnimationController as GWorkspaceAnimationController,
     // MonitorGroup as GMonitorGroup
 } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
@@ -217,40 +216,38 @@ const MonitorGroup = GObject.registerClass({
     }
 });
 
-export class WorkspaceAnimationController extends GWorkspaceAnimationController {
-    _prepareWorkspaceSwitch(workspaceIndices) {
-        if (this._switchData)
-            return;
+export function prepareWorkspaceSwitch(workspaceIndices) {
+    if (this._switchData)
+        return;
 
-        const workspaceManager = global.workspace_manager;
-        const nWorkspaces = workspaceManager.get_n_workspaces();
+    const workspaceManager = global.workspace_manager;
+    const nWorkspaces = workspaceManager.get_n_workspaces();
 
-        const switchData = {};
+    const switchData = {};
 
-        this._switchData = switchData;
-        switchData.monitors = [];
+    this._switchData = switchData;
+    switchData.monitors = [];
 
-        switchData.gestureActivated = false;
-        switchData.inProgress = false;
+    switchData.gestureActivated = false;
+    switchData.inProgress = false;
 
-        if (!workspaceIndices)
-            workspaceIndices = [...Array(nWorkspaces).keys()];
+    if (!workspaceIndices)
+        workspaceIndices = [...Array(nWorkspaces).keys()];
 
-        const monitors = Meta.prefs_get_workspaces_only_on_primary()
-            ? [Main.layoutManager.primaryMonitor] : Main.layoutManager.monitors;
+    const monitors = Meta.prefs_get_workspaces_only_on_primary()
+        ? [Main.layoutManager.primaryMonitor] : Main.layoutManager.monitors;
 
-        for (const monitor of monitors) {
-            if (Meta.prefs_get_workspaces_only_on_primary() &&
-                monitor.index !== Main.layoutManager.primaryIndex)
-                continue;
+    for (const monitor of monitors) {
+        if (Meta.prefs_get_workspaces_only_on_primary() &&
+            monitor.index !== Main.layoutManager.primaryIndex)
+            continue;
 
-            const group = new MonitorGroup(monitor, workspaceIndices, this.movingWindow);
+        const group = new MonitorGroup(monitor, workspaceIndices, this.movingWindow);
 
-            Main.uiGroup.insert_child_above(group, global.window_group);
+        Main.uiGroup.insert_child_above(group, global.window_group);
 
-            switchData.monitors.push(group);
-        }
-
-        global.compositor.disable_unredirect();
+        switchData.monitors.push(group);
     }
+
+    global.compositor.disable_unredirect();
 }
